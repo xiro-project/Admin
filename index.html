@@ -53,7 +53,7 @@
 <form id="product-form"><input type="hidden" name="id"><div class="form-grid">
 <label class="field">Product name<input name="name" required maxlength="120"></label><label class="field">Arabic name<input name="name_ar" maxlength="120"></label>
 <label class="field">Price (EGP)<input name="price" type="number" min="0" step=".01" required></label><label class="field">Slug <span class="muted">(generated automatically)</span><input name="slug" maxlength="140"></label>
-<label class="field full">Description<textarea name="description"></textarea></label><label class="field full">Arabic description<textarea name="description_ar"></textarea></label>
+<label class="field full">Product description<textarea name="description" placeholder="Write the product description once. XIRO will prepare the other language automatically."></textarea><small class="muted">One description only. Arabic/English translation is generated automatically when saving.</small></label><input type="hidden" name="description_ar">
 <input type="hidden" name="cover_image"><div class="field full"><span class="eyebrow">MAIN STOREFRONT PHOTO</span><label class="upload-zone"><input id="quick-cover-image" type="file" accept="image/*"><span class="upload-icon">＋</span><strong>Upload the main product photo</strong><small>Use the combined Black · White · Grey photo shown on the product card</small></label><div id="quick-cover-preview" class="image-preview-grid"></div></div>
 <label class="field"><span><input name="is_active" type="checkbox" checked> Active in storefront</span></label><label class="field"><span><input name="is_featured" type="checkbox"> Featured</span></label>
 </div><div class="notice">Create the product, add its colors, sizes, stock and photos, then save everything together.</div></form>
@@ -111,7 +111,7 @@ $('refresh').addEventListener('click',()=>loadPage(currentPage));
 async function loadPage(page){currentPage=page;clearNotice();document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===page));document.querySelectorAll('main section').forEach(s=>s.classList.toggle('hidden',s.id!=='page-'+page));$('page-title').textContent=({overview:'Overview',products:'Products',orders:'Orders',refunds:'Refunds',support:'Support',content:'Store content'})[page]||'Overview';try{if(page==='overview')await loadOverview();if(page==='products')await loadProducts();if(page==='orders')await loadOrders();if(page==='refunds')await loadRefunds();if(page==='support')await loadSupport();if(page==='content')await loadContent()}catch(err){notice(err.message,true)}}
 async function loadOverview(){
  const counts=await Promise.all([
- db.from('products').select('*',{count:'exact',head:true}).eq('is_active',true),
+ db.from('products').select('*',{count:'exact',head:true}).eq('is_active',true).eq('is_demo',false),
  db.from('orders').select('*',{count:'exact',head:true}),
  db.from('refund_requests').select('*',{count:'exact',head:true}).eq('status','pending'),
  db.from('support_tickets').select('*',{count:'exact',head:true})
@@ -121,7 +121,7 @@ async function loadOverview(){
  $('recent-orders').innerHTML=table(['Order','Customer','Total','Status','Date'],orders.map(o=>'<tr><td>'+esc(o.order_number)+'</td><td>'+esc(o.customer_name)+'</td><td>'+fmt(o.total)+'</td><td><span class="pill">'+esc(o.order_status)+'</span></td><td>'+esc(new Date(o.created_at).toLocaleDateString())+'</td></tr>'));
 }
 async function loadProducts(){
- productsCache=await safeQuery('Products',db.from('products').select('id,name,name_ar,price,slug,description,description_ar,cover_image,is_active,is_featured,is_demo,created_at').order('created_at',{ascending:false}));
+ productsCache=await safeQuery('Products',db.from('products').select('id,name,name_ar,price,slug,description,description_ar,cover_image,is_active,is_featured,is_demo,created_at').eq('is_demo',false).order('created_at',{ascending:false}));
  $('products-table').innerHTML=table(['Product','Price','Type','Visibility','Action'],productsCache.map(p=>'<tr><td><strong>'+esc(p.name)+'</strong><br><span class="muted">'+esc(p.slug||'')+'</span></td><td>'+fmt(p.price)+'</td><td>'+(p.is_demo?'<span class="pill">DEMO</span>':'<span class="pill">STORE</span>')+'</td><td>'+ (p.is_active?'Active':'Hidden')+'</td><td><button class="btn" data-edit="'+esc(p.id)+'">EDIT</button></td></tr>'));
  $('products-table').querySelectorAll('[data-edit]').forEach(b=>b.addEventListener('click',()=>editProduct(b.dataset.edit)));
 }
@@ -174,6 +174,15 @@ $('cancel-product').addEventListener('click',()=>$('product-editor').classList.a
 $('quick-cover-image').addEventListener('change',e=>{const host=$('quick-cover-preview');host.innerHTML='';const file=e.target.files?.[0];if(!file)return;const img=document.createElement('img'),label=document.createElement('small');img.src=URL.createObjectURL(file);img.onload=()=>URL.revokeObjectURL(img.src);label.textContent=file.name;host.append(img,label)});
 $('product-form').elements.name.addEventListener('input',e=>{const slug=$('product-form').elements.slug;if(!slug.dataset.manual)slug.value=e.target.value.toLowerCase().trim().replace(/[^a-z0-9]+/g,'-').replace(/(^-|-$)/g,'')});
 $('product-form').elements.slug.addEventListener('input',e=>{e.target.dataset.manual='1'});
+async function translateProductDescription(text,from,to){
+ if(!text.trim())return '';
+ const url='https://api.mymemory.translated.net/get?q='+encodeURIComponent(text)+'&langpair='+from+'|'+to;
+ const response=await fetch(url);
+ if(!response.ok)throw new Error('Automatic description translation is temporarily unavailable. Please try saving again.');
+ const result=await response.json();
+ if(result.responseStatus!==200||!result.responseData?.translatedText)throw new Error('Automatic description translation failed. Please try again.');
+ return result.responseData.translatedText;
+}
 async function uploadQuickImage(productId,color,file,alt,sortOrder){
  if(!file)return null;
  if(!file.type.startsWith('image/')||file.size>10*1024*1024)throw new Error('Each photo must be an image no larger than 10 MB.');
@@ -196,7 +205,10 @@ $('product-form').addEventListener('submit',async e=>{
  if(!id&&!coverFile){notice('Upload the main combined product photo first.',true);return}
  if([coverFile,...colors.flatMap(c=>[c.frontFile,c.backFile])].filter(Boolean).some(file=>!file.type.startsWith('image/')||file.size>10*1024*1024)){notice('Each photo must be an image no larger than 10 MB.',true);return}
  const autoSlug=String(v.get('name')||'').toLowerCase().trim().replace(/[^a-z0-9]+/g,'-').replace(/(^-|-$)/g,'');
- const payload={name:String(v.get('name')||'').trim(),name_ar:String(v.get('name_ar')||'').trim()||null,price:Number(v.get('price')),slug:String(v.get('slug')||'').trim()||autoSlug,description:String(v.get('description')||'').trim()||null,description_ar:String(v.get('description_ar')||'').trim()||null,cover_image:String(v.get('cover_image')||'').trim()||null,is_active:f.elements.is_active.checked,is_featured:f.elements.is_featured.checked,updated_at:new Date().toISOString()};
+ const sourceDescription=String(v.get('description')||'').trim();
+ const descriptionIsArabic=/[\u0600-\u06FF]/.test(sourceDescription);
+ const translatedDescription=sourceDescription?await translateProductDescription(sourceDescription,descriptionIsArabic?'ar':'en',descriptionIsArabic?'en':'ar'):'';
+ const payload={name:String(v.get('name')||'').trim(),name_ar:String(v.get('name_ar')||'').trim()||null,price:Number(v.get('price')),slug:String(v.get('slug')||'').trim()||autoSlug,description:sourceDescription?(descriptionIsArabic?translatedDescription:sourceDescription):null,description_ar:sourceDescription?(descriptionIsArabic?sourceDescription:translatedDescription):null,cover_image:String(v.get('cover_image')||'').trim()||null,is_active:f.elements.is_active.checked,is_featured:f.elements.is_featured.checked,updated_at:new Date().toISOString()};
  if(!payload.name||!payload.slug||!Number.isFinite(payload.price)||payload.price<0){notice('Enter a valid product name and price.',true);return}
  btn.disabled=true;btn.textContent='SAVING…';
  try{
@@ -217,7 +229,7 @@ $('product-form').addEventListener('submit',async e=>{
   const activeNames=colors.map(c=>c.name);
   for(const old of existingVariants){if(!activeNames.includes(old.color_name)){const {error}=await db.from('product_variants').update({is_active:false}).eq('id',old.id);if(error)throw error}}
   if(coverUrl){const {error:coverError}=await db.from('products').update({cover_image:coverUrl}).eq('id',productId);if(coverError)throw coverError;f.elements.cover_image.value=coverUrl}
-  notice('Product, colors, sizes, stock and photos saved.');
+  notice('Product saved successfully. Description was translated automatically; colors, sizes, stock and photos are updated.');
   await loadProducts();await loadQuickExistingImages(productId);
  }catch(error){notice('Save product: '+(error.message||String(error)),true)}
  finally{btn.disabled=false;btn.textContent='SAVE PRODUCT & VARIATIONS'}
