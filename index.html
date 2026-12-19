@@ -81,7 +81,19 @@ async function checkSession(){
  if(error||!profile||profile.role!=='admin'){await db.auth.signOut();$('login-view').classList.remove('hidden');$('app').classList.add('hidden');$('login-message').textContent='This account does not have XIRO admin access. Ask the project owner to grant the admin role in Supabase.';$('login-message').classList.remove('hidden');return}
  $('login-view').classList.add('hidden');$('app').classList.remove('hidden');$('admin-email').textContent=session.user.email||'';await loadPage('overview');
 }
-$('login-form').addEventListener('submit',async e=>{e.preventDefault();const f=new FormData(e.currentTarget);const btn=e.currentTarget.querySelector('button');btn.disabled=true;const {error}=await db.auth.signInWithPassword({email:f.get('email'),password:f.get('password')});btn.disabled=false;if(error){$('login-message').textContent=error.message;$('login-message').classList.remove('hidden');return}$('login-message').classList.add('hidden');await checkSession()});
+$('login-form').addEventListener('submit',async e=>{
+ e.preventDefault();
+ const form=e.currentTarget,values=new FormData(form),btn=form.querySelector('button'),message=$('login-message');
+ btn.disabled=true;message.classList.add('hidden');
+ try{
+  const {error}=await db.auth.signInWithPassword({email:values.get('email'),password:values.get('password')});
+  if(error)throw error;
+  await checkSession();
+ }catch(error){
+  message.textContent=error.message||'Sign-in failed. Please try again.';
+  message.classList.remove('hidden');
+ }finally{btn.disabled=false}
+});
 $('logout').addEventListener('click',async()=>{await db.auth.signOut();location.reload()});
 $('nav').addEventListener('click',e=>{const b=e.target.closest('button[data-page]');if(b)loadPage(b.dataset.page)});
 document.querySelectorAll('[data-go]').forEach(b=>b.addEventListener('click',()=>loadPage(b.dataset.go)));
@@ -106,7 +118,41 @@ async function loadProducts(){
 function editProduct(id){const p=productsCache.find(x=>x.id===id);if(!p)return;const f=$('product-form');f.elements.id.value=p.id;['name','name_ar','price','slug','description','description_ar','cover_image'].forEach(k=>{if(f.elements[k])f.elements[k].value=p[k]??''});f.elements.is_active.checked=!!p.is_active;f.elements.is_featured.checked=!!p.is_featured;$('product-editor-title').textContent='Edit product';$('product-editor').classList.remove('hidden');$('variant-manager').classList.remove('hidden');loadVariants(p.id);loadProductImages(p.id);$('product-editor').scrollIntoView({behavior:'smooth'});}
 $('new-product').addEventListener('click',()=>{ $('product-form').reset();$('product-form').elements.id.value='';$('variant-form').reset();$('variant-manager').classList.add('hidden');$('product-editor-title').textContent='New product';$('product-editor').classList.remove('hidden')});
 $('cancel-product').addEventListener('click',()=>$('product-editor').classList.add('hidden'));
-$('product-form').addEventListener('submit',async e=>{e.preventDefault();const f=e.currentTarget;const v=new FormData(f);const id=String(v.get('id')||'');const payload={name:String(v.get('name')).trim(),name_ar:String(v.get('name_ar')||'').trim()||null,price:Number(v.get('price')),slug:String(v.get('slug')).trim(),description:String(v.get('description')||'').trim()||null,description_ar:String(v.get('description_ar')||'').trim()||null,cover_image:String(v.get('cover_image')||'').trim()||null,is_active:f.elements.is_active.checked,is_featured:f.elements.is_featured.checked,updated_at:new Date().toISOString()};let savedId=id;let result;if(id){result=await db.from('products').update(payload).eq('id',id)}else{const created=await db.from('products').insert(payload).select('id').single();result=created;savedId=created.data?.id||''}if(result.error){notice('Save product: '+result.error.message,true);return}if(!savedId){notice('Product saved, but its ID was not returned. Refresh and reopen it.',true);return}f.elements.id.value=savedId;$('variant-manager').classList.remove('hidden');notice('Product saved. Add its colors, sizes and stock below.');await loadProducts();await loadVariants(savedId);await loadProductImages(savedId)});
+$('product-form').addEventListener('submit',async e=>{
+ e.preventDefault();
+ const f=e.currentTarget,v=new FormData(f),id=String(v.get('id')||''),btn=f.querySelector('button[type="submit"]');
+ const payload={
+  name:String(v.get('name')||'').trim(),
+  name_ar:String(v.get('name_ar')||'').trim()||null,
+  price:Number(v.get('price')),
+  slug:String(v.get('slug')||'').trim(),
+  description:String(v.get('description')||'').trim()||null,
+  description_ar:String(v.get('description_ar')||'').trim()||null,
+  cover_image:String(v.get('cover_image')||'').trim()||null,
+  is_active:f.elements.is_active.checked,
+  is_featured:f.elements.is_featured.checked,
+  updated_at:new Date().toISOString()
+ };
+ if(!payload.name||!payload.slug||!Number.isFinite(payload.price)||payload.price<0){notice('Enter a valid product name, slug and price.',true);return}
+ btn.disabled=true;
+ try{
+  let savedId=id;
+  if(id){
+   const {error}=await db.from('products').update(payload).eq('id',id);
+   if(error)throw error;
+  }else{
+   const {data,error}=await db.from('products').insert({...payload,is_demo:false}).select('id').single();
+   if(error)throw error;
+   savedId=data?.id||'';
+  }
+  if(!savedId)throw new Error('Product ID was not returned. Refresh and check the product list.');
+  f.elements.id.value=savedId;
+  $('variant-manager').classList.remove('hidden');
+  notice('Product saved. Add its colors, sizes and stock below.');
+  await loadProducts();await loadVariants(savedId);await loadProductImages(savedId);
+ }catch(error){notice('Save product: '+(error.message||String(error)),true)}
+ finally{btn.disabled=false}
+});
 async function loadProductImages(productId){
  const rows=await safeQuery('Product images',db.from('product_images').select('id,color_name,image_url,alt_text,sort_order').eq('product_id',productId).order('sort_order').order('created_at'));
  const host=$('product-images-list');
@@ -134,7 +180,11 @@ $('product-image-form').addEventListener('submit',async e=>{
   if(uploadError){notice('Upload failed for '+file.name+': '+uploadError.message,true);return}
   const {data:publicData}=db.storage.from('xiro-product-images').getPublicUrl(path);
   const {error:insertError}=await db.from('product_images').insert({product_id:productId,image_url:publicData.publicUrl,color_name:colorName,alt_text:altText||file.name,sort_order:nextOrder++});
-  if(insertError){notice('Image uploaded but gallery save failed: '+insertError.message,true);return}
+  if(insertError){
+   const {error:cleanupError}=await db.storage.from('xiro-product-images').remove([path]);
+   notice('Gallery save failed: '+insertError.message+(cleanupError?' (The uploaded file may need manual cleanup.)':''),true);
+   return;
+  }
  }
  form.reset();notice(files.length+' image(s) uploaded successfully.');await loadProductImages(productId);
 });
