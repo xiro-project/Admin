@@ -52,15 +52,14 @@
 <div class="panel hidden" id="product-editor"><div class="panel-head"><h2 id="product-editor-title">New product</h2><button class="btn" id="cancel-product">CLOSE</button></div>
 <form id="product-form"><input type="hidden" name="id"><div class="form-grid">
 <label class="field">Product name<input name="name" required maxlength="120"></label><label class="field">Arabic name<input name="name_ar" maxlength="120"></label>
-<label class="field">Price (EGP)<input name="price" type="number" min="0" step=".01" required></label><label class="field">Slug<input name="slug" required maxlength="140"></label>
+<label class="field">Price (EGP)<input name="price" type="number" min="0" step=".01" required></label><label class="field">Slug <span class="muted">(generated automatically)</span><input name="slug" maxlength="140"></label>
 <label class="field full">Description<textarea name="description"></textarea></label><label class="field full">Arabic description<textarea name="description_ar"></textarea></label>
-<label class="field full">Cover image URL<input name="cover_image" type="url" placeholder="https://…"></label>
+<input type="hidden" name="cover_image"><div class="field full"><span class="eyebrow">MAIN STOREFRONT PHOTO</span><label class="upload-zone"><input id="quick-cover-image" type="file" accept="image/*"><span class="upload-icon">＋</span><strong>Upload the main product photo</strong><small>Use the combined Black · White · Grey photo shown on the product card</small></label><div id="quick-cover-preview" class="image-preview-grid"></div></div>
 <label class="field"><span><input name="is_active" type="checkbox" checked> Active in storefront</span></label><label class="field"><span><input name="is_featured" type="checkbox"> Featured</span></label>
 </div><div class="notice">Create the product, add its colors, sizes, stock and photos, then save everything together.</div></form>
 <div class="xiro-builder">
  <div class="builder-heading"><span class="eyebrow">01 / PRODUCT VISUALS</span><h3>Product gallery</h3><p>Upload the main product photos from your device.</p></div>
- <label class="upload-zone"><input id="quick-product-images" type="file" accept="image/*" multiple><span class="upload-icon">＋</span><strong>Choose product images</strong><small>Multiple photos · JPG, PNG, WEBP · up to 10 MB each</small></label>
- <div id="quick-image-preview" class="image-preview-grid"></div>
+ 
  <div class="builder-heading color-heading"><span class="eyebrow">02 / VARIATIONS</span><h3>Colors & inventory</h3><p>Add each color once, then set its sizes and available stock.</p></div>
  <div id="quick-colors"></div>
  <button type="button" class="btn add-color-btn" id="add-product-color">＋ ADD COLOR</button>
@@ -132,18 +131,20 @@ function addQuickColor(data={}){
  const id='quick-color-'+(++quickColorCount),host=$('quick-colors');
  const card=document.createElement('div');card.className='quick-color-card';card.dataset.colorId=id;
  const colorName=data.color_name||'',hex=data.color_hex||'#17191d';
- card.innerHTML='<div class="quick-color-top"><label class="field">Color name<input data-color-name maxlength="60" placeholder="Black" value="'+esc(colorName)+'"></label><label class="field">Color<input data-color-hex type="color" value="'+esc(hex)+'"></label><button type="button" class="btn danger" data-remove-color aria-label="Remove color">×</button></div><div class="quick-stock-title">AVAILABLE STOCK BY SIZE</div><div class="quick-stock-grid">'+QUICK_SIZES.map(size=>'<label>'+size+'<input data-stock="'+size+'" type="number" min="0" step="1" value="'+esc(data.stock?.[size]??0)+'"></label>').join('')+'</div><div class="quick-color-bottom"><label class="field">Color photos<input data-color-images type="file" accept="image/*" multiple></label><span class="muted" data-photo-count>No photos selected</span></div>';
+ card.innerHTML='<div class="quick-color-top"><label class="field">Color name<input data-color-name maxlength="60" placeholder="Black" value="'+esc(colorName)+'"></label><label class="field">Color<input data-color-hex type="color" value="'+esc(hex)+'"></label><button type="button" class="btn danger" data-remove-color aria-label="Remove color">×</button></div><div class="quick-stock-title">AVAILABLE STOCK BY SIZE</div><div class="quick-stock-grid">'+QUICK_SIZES.map(size=>'<label>'+size+'<input data-stock="'+size+'" type="number" min="0" step="1" value="'+esc(data.stock?.[size]??0)+'"></label>').join('')+'</div><div class="quick-color-bottom" style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><label class="field">Front photo<input data-front-image type="file" accept="image/*"></label><label class="field">Back photo<input data-back-image type="file" accept="image/*"></label></div><div class="image-preview-grid" data-color-preview></div>';
  host.append(card);
  card.querySelector('[data-remove-color]').addEventListener('click',()=>card.remove());
- const fileInput=card.querySelector('[data-color-images]');
- fileInput.addEventListener('change',()=>{card.querySelector('[data-photo-count]').textContent=fileInput.files.length?fileInput.files.length+' photo(s) selected':'No photos selected'});
+ const frontInput=card.querySelector('[data-front-image]'),backInput=card.querySelector('[data-back-image]');
+ [frontInput,backInput].forEach(input=>input.addEventListener('change',()=>{const host=card.querySelector('[data-color-preview]');host.innerHTML='';[[frontInput,'Front'],[backInput,'Back']].forEach(([el,label])=>{const f=el.files[0];if(!f)return;const wrap=document.createElement('div'),img=document.createElement('img'),small=document.createElement('small');img.src=URL.createObjectURL(f);img.onload=()=>URL.revokeObjectURL(img.src);small.textContent=label+' · '+f.name;wrap.append(img,small);host.append(wrap)})}));
+ if(data.image_front||data.image_back){const host=card.querySelector('[data-color-preview]');[[data.image_front,'Front'],[data.image_back,'Back']].forEach(([url,label])=>{if(!url)return;const wrap=document.createElement('div'),img=document.createElement('img'),small=document.createElement('small');img.src=url;small.textContent=label+' · saved';wrap.append(img,small);host.append(wrap)})}
 }
 function readQuickColors(){
  return Array.from($('quick-colors').children).map(card=>({
   name:card.querySelector('[data-color-name]').value.trim(),
   hex:card.querySelector('[data-color-hex]').value,
   stock:Object.fromEntries(QUICK_SIZES.map(size=>[size,Number(card.querySelector('[data-stock="'+size+'"]').value)||0])),
-  files:Array.from(card.querySelector('[data-color-images]').files||[])
+  frontFile:card.querySelector('[data-front-image]').files[0]||null,backFile:card.querySelector('[data-back-image]').files[0]||null,
+  image_front:card.dataset.imageFront||null,image_back:card.dataset.imageBack||null
  })).filter(c=>c.name);
 }
 async function loadQuickExistingImages(productId){
@@ -155,66 +156,64 @@ async function editProduct(id){
  const f=$('product-form');f.reset();f.elements.id.value=p.id;
  ['name','name_ar','price','slug','description','description_ar','cover_image'].forEach(k=>{if(f.elements[k])f.elements[k].value=p[k]??''});
  f.elements.is_active.checked=!!p.is_active;f.elements.is_featured.checked=!!p.is_featured;
- $('quick-colors').innerHTML='';quickColorCount=0;$('quick-image-preview').innerHTML='';
+ $('quick-colors').innerHTML='';quickColorCount=0;$('quick-cover-preview').innerHTML='';$('quick-cover-image').value='';
  $('product-editor-title').textContent='Edit product';$('product-editor').classList.remove('hidden');
- const variants=await safeQuery('Variants',db.from('product_variants').select('color_name,color_name_ar,color_hex,size,stock').eq('product_id',id).eq('is_active',true).order('color_name'));
- const grouped=new Map();variants.forEach(v=>{const key=v.color_name; if(!grouped.has(key))grouped.set(key,{color_name:key,color_hex:v.color_hex,stock:{}});grouped.get(key).stock[v.size]=v.stock});
- if(grouped.size)grouped.forEach(v=>addQuickColor(v));else addQuickColor();
+ const variants=await safeQuery('Variants',db.from('product_variants').select('color_name,color_name_ar,color_hex,size,stock,image_front,image_back').eq('product_id',id).eq('is_active',true).order('color_name'));
+ const grouped=new Map();variants.forEach(v=>{const key=v.color_name; if(!grouped.has(key))grouped.set(key,{color_name:key,color_hex:v.color_hex,stock:{},image_front:v.image_front,image_back:v.image_back});grouped.get(key).stock[v.size]=v.stock});
+ if(grouped.size)grouped.forEach(v=>addQuickColor(v));else{addQuickColor({color_name:'Black',color_hex:'#17191d',stock:{}});addQuickColor({color_name:'White',color_hex:'#eeeeee',stock:{}});addQuickColor({color_name:'Grey',color_hex:'#777b80',stock:{}})}
  await loadQuickExistingImages(id);$('product-editor').scrollIntoView({behavior:'smooth'});
 }
 $('new-product').addEventListener('click',()=>{
  const f=$('product-form');f.reset();f.elements.id.value='';$('quick-colors').innerHTML='';quickColorCount=0;
  $('quick-image-preview').innerHTML='';$('quick-existing-images').innerHTML='';
- addQuickColor();$('product-editor-title').textContent='New product';$('product-editor').classList.remove('hidden');
+ addQuickColor({color_name:'Black',color_hex:'#17191d',stock:{}});addQuickColor({color_name:'White',color_hex:'#eeeeee',stock:{}});addQuickColor({color_name:'Grey',color_hex:'#777b80',stock:{}});$('product-editor-title').textContent='New product';$('product-editor').classList.remove('hidden');
 });
 $('add-product-color').addEventListener('click',()=>addQuickColor());
 $('cancel-product').addEventListener('click',()=>$('product-editor').classList.add('hidden'));
-$('quick-product-images').addEventListener('change',e=>{
- const host=$('quick-image-preview');host.innerHTML='';
- Array.from(e.target.files||[]).forEach(file=>{if(!file.type.startsWith('image/'))return;const card=document.createElement('div'),img=document.createElement('img'),label=document.createElement('small');img.src=URL.createObjectURL(file);img.onload=()=>URL.revokeObjectURL(img.src);label.textContent=file.name;card.append(img,label);host.append(card)});
-});
-async function uploadQuickColorImages(productId,color,files){
- if(!files.length)return [];
- const existing=await safeQuery('Image order',db.from('product_images').select('sort_order').eq('product_id',productId).order('sort_order',{ascending:false}).limit(1));
- let order=(existing[0]?.sort_order??-1)+1;const urls=[];
- for(const file of files){
-  if(!file.type.startsWith('image/')||file.size>10*1024*1024)throw new Error('Each selected photo must be an image no larger than 10 MB.');
-  const ext=(file.name.split('.').pop()||'jpg').toLowerCase().replace(/[^a-z0-9]/g,'')||'jpg';
-  const path=productId+'/'+Date.now()+'-'+crypto.randomUUID()+'.'+ext;
-  const {error}=await db.storage.from('xiro-product-images').upload(path,file,{cacheControl:'3600',upsert:false,contentType:file.type});
-  if(error)throw error;
-  const {data}=db.storage.from('xiro-product-images').getPublicUrl(path);
-  const {error:insertError}=await db.from('product_images').insert({product_id:productId,image_url:data.publicUrl,color_name:color,alt_text:file.name,sort_order:order++});
-  if(insertError){await db.storage.from('xiro-product-images').remove([path]);throw insertError}
-  urls.push(data.publicUrl);
- }
- return urls;
+$('quick-cover-image').addEventListener('change',e=>{const host=$('quick-cover-preview');host.innerHTML='';const file=e.target.files?.[0];if(!file)return;const img=document.createElement('img'),label=document.createElement('small');img.src=URL.createObjectURL(file);img.onload=()=>URL.revokeObjectURL(img.src);label.textContent=file.name;host.append(img,label)});
+$('product-form').elements.name.addEventListener('input',e=>{const slug=$('product-form').elements.slug;if(!slug.dataset.manual)slug.value=e.target.value.toLowerCase().trim().replace(/[^a-z0-9]+/g,'-').replace(/(^-|-$)/g,'')});
+$('product-form').elements.slug.addEventListener('input',e=>{e.target.dataset.manual='1'});
+async function uploadQuickImage(productId,color,file,alt,sortOrder){
+ if(!file)return null;
+ if(!file.type.startsWith('image/')||file.size>10*1024*1024)throw new Error('Each photo must be an image no larger than 10 MB.');
+ const ext=(file.name.split('.').pop()||'jpg').toLowerCase().replace(/[^a-z0-9]/g,'')||'jpg';
+ const path=productId+'/'+Date.now()+'-'+crypto.randomUUID()+'.'+ext;
+ const {error}=await db.storage.from('xiro-product-images').upload(path,file,{cacheControl:'3600',upsert:false,contentType:file.type});if(error)throw error;
+ const {data}=db.storage.from('xiro-product-images').getPublicUrl(path);
+ const {error:insertError}=await db.from('product_images').insert({product_id:productId,image_url:data.publicUrl,color_name:color||null,alt_text:alt,sort_order:sortOrder});
+ if(insertError){await db.storage.from('xiro-product-images').remove([path]);throw insertError}
+ return data.publicUrl;
 }
 $('product-form').addEventListener('submit',async e=>{
  e.preventDefault();
  const f=e.currentTarget,v=new FormData(f),id=String(v.get('id')||''),btn=f.querySelector('.save-product-main');
- const colors=readQuickColors(),globalFiles=Array.from($('quick-product-images').files||[]);
+ const colors=readQuickColors(),coverFile=$('quick-cover-image').files?.[0]||null;
  if(!colors.length){notice('Add at least one named color before saving.',true);return}
- if(colors.some(c=>c.files.some(file=>!file.type.startsWith('image/')||file.size>10*1024*1024))||globalFiles.some(file=>!file.type.startsWith('image/')||file.size>10*1024*1024)){notice('Each selected photo must be an image no larger than 10 MB.',true);return}
- const payload={name:String(v.get('name')||'').trim(),name_ar:String(v.get('name_ar')||'').trim()||null,price:Number(v.get('price')),slug:String(v.get('slug')||'').trim(),description:String(v.get('description')||'').trim()||null,description_ar:String(v.get('description_ar')||'').trim()||null,cover_image:String(v.get('cover_image')||'').trim()||null,is_active:f.elements.is_active.checked,is_featured:f.elements.is_featured.checked,updated_at:new Date().toISOString()};
- if(!payload.name||!payload.slug||!Number.isFinite(payload.price)||payload.price<0){notice('Enter a valid product name, slug and price.',true);return}
+ if(colors.some(c=>!c.name||(!c.frontFile&&!c.image_front)||(!c.backFile&&!c.image_back))){notice('Add a front and back photo for every color.',true);return}
+ if(!id&&!coverFile){notice('Upload the main combined product photo first.',true);return}
+ if([coverFile,...colors.flatMap(c=>[c.frontFile,c.backFile])].filter(Boolean).some(file=>!file.type.startsWith('image/')||file.size>10*1024*1024)){notice('Each photo must be an image no larger than 10 MB.',true);return}
+ const autoSlug=String(v.get('name')||'').toLowerCase().trim().replace(/[^a-z0-9]+/g,'-').replace(/(^-|-$)/g,'');
+ const payload={name:String(v.get('name')||'').trim(),name_ar:String(v.get('name_ar')||'').trim()||null,price:Number(v.get('price')),slug:String(v.get('slug')||'').trim()||autoSlug,description:String(v.get('description')||'').trim()||null,description_ar:String(v.get('description_ar')||'').trim()||null,cover_image:String(v.get('cover_image')||'').trim()||null,is_active:f.elements.is_active.checked,is_featured:f.elements.is_featured.checked,updated_at:new Date().toISOString()};
+ if(!payload.name||!payload.slug||!Number.isFinite(payload.price)||payload.price<0){notice('Enter a valid product name and price.',true);return}
  btn.disabled=true;btn.textContent='SAVING…';
  try{
   let productId=id;
   if(id){const {error}=await db.from('products').update(payload).eq('id',id);if(error)throw error}
   else{const {data,error}=await db.from('products').insert({...payload,is_demo:false}).select('id').single();if(error)throw error;productId=data.id;f.elements.id.value=productId}
-  const {error:deactivateError}=await db.from('product_variants').update({is_active:false}).eq('product_id',productId);if(deactivateError)throw deactivateError;
+  const existingVariants=await safeQuery('Existing variants',db.from('product_variants').select('id,color_name,size').eq('product_id',productId));
+  const existingImages=await safeQuery('Existing image order',db.from('product_images').select('sort_order').eq('product_id',productId).order('sort_order',{ascending:false}).limit(1));
+  let imageOrder=(existingImages[0]?.sort_order??-1)+1,coverUrl=payload.cover_image;
+  if(coverFile)coverUrl=await uploadQuickImage(productId,'',coverFile,'Main combined product photo',imageOrder++);
   for(const color of colors){
-   const variants=QUICK_SIZES.map(size=>({product_id:productId,color_name:color.name,color_name_ar:null,color_hex:color.hex,size,stock:color.stock[size],is_active:true}));
+   const frontUrl=color.frontFile?await uploadQuickImage(productId,color.name,color.frontFile,color.name+' front',imageOrder++):color.image_front;
+   const backUrl=color.backFile?await uploadQuickImage(productId,color.name,color.backFile,color.name+' back',imageOrder++):color.image_back;
+   const colorAr=color.name==='Black'?'أسود':color.name==='White'?'أبيض':color.name==='Grey'?'رمادي':null;
+   const variants=QUICK_SIZES.map(size=>({product_id:productId,color_name:color.name,color_name_ar:colorAr,color_hex:color.hex,size,stock:color.stock[size],image_front:frontUrl,image_back:backUrl,is_active:true}));
    const {error}=await db.from('product_variants').upsert(variants,{onConflict:'product_id,color_name,size'});if(error)throw error;
-   await uploadQuickColorImages(productId,color.name,color.files);
   }
-  if(globalFiles.length)await uploadQuickColorImages(productId,'',globalFiles);
-  if(!payload.cover_image){
-   const {data:first,error}=await db.from('product_images').select('image_url').eq('product_id',productId).order('sort_order').limit(1).maybeSingle();
-   if(error)throw error;
-   if(first?.image_url){const {error:coverError}=await db.from('products').update({cover_image:first.image_url}).eq('id',productId);if(coverError)throw coverError;f.elements.cover_image.value=first.image_url}
-  }
+  const activeNames=colors.map(c=>c.name);
+  for(const old of existingVariants){if(!activeNames.includes(old.color_name)){const {error}=await db.from('product_variants').update({is_active:false}).eq('id',old.id);if(error)throw error}}
+  if(coverUrl){const {error:coverError}=await db.from('products').update({cover_image:coverUrl}).eq('id',productId);if(coverError)throw coverError;f.elements.cover_image.value=coverUrl}
   notice('Product, colors, sizes, stock and photos saved.');
   await loadProducts();await loadQuickExistingImages(productId);
  }catch(error){notice('Save product: '+(error.message||String(error)),true)}
