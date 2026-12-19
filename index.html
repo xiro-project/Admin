@@ -213,8 +213,8 @@ $('product-form').addEventListener('submit',async e=>{
  btn.disabled=true;btn.textContent='SAVING…';
  try{
   let productId=id;
-  if(id){const {error}=await db.from('products').update(payload).eq('id',id);if(error)throw error}
-  else{const {data,error}=await db.from('products').insert({...payload,is_demo:false}).select('id').single();if(error)throw error;productId=data.id;f.elements.id.value=productId}
+  if(id){const {error}=await db.from('products').update({...payload,is_active:false}).eq('id',id);if(error)throw error}
+  else{const {data,error}=await db.from('products').insert({...payload,is_active:false,is_demo:false}).select('id').single();if(error)throw error;productId=data.id;f.elements.id.value=productId}
   const existingVariants=await safeQuery('Existing variants',db.from('product_variants').select('id,color_name,size').eq('product_id',productId));
   const existingImages=await safeQuery('Existing image order',db.from('product_images').select('sort_order').eq('product_id',productId).order('sort_order',{ascending:false}).limit(1));
   let imageOrder=(existingImages[0]?.sort_order??-1)+1,coverUrl=payload.cover_image;
@@ -229,6 +229,7 @@ $('product-form').addEventListener('submit',async e=>{
   const activeNames=colors.map(c=>c.name);
   for(const old of existingVariants){if(!activeNames.includes(old.color_name)){const {error}=await db.from('product_variants').update({is_active:false}).eq('id',old.id);if(error)throw error}}
   if(coverUrl){const {error:coverError}=await db.from('products').update({cover_image:coverUrl}).eq('id',productId);if(coverError)throw coverError;f.elements.cover_image.value=coverUrl}
+  const {error:publishError}=await db.from('products').update({is_active:payload.is_active,updated_at:new Date().toISOString()}).eq('id',productId);if(publishError)throw publishError;
   notice('Product saved successfully. Description was translated automatically; colors, sizes, stock and photos are updated.');
   await loadProducts();await loadQuickExistingImages(productId);
  }catch(error){notice('Save product: '+(error.message||String(error)),true)}
