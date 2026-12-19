@@ -176,12 +176,10 @@ $('product-form').elements.name.addEventListener('input',e=>{const slug=$('produ
 $('product-form').elements.slug.addEventListener('input',e=>{e.target.dataset.manual='1'});
 async function translateProductDescription(text,from,to){
  if(!text.trim())return '';
- const url='https://api.mymemory.translated.net/get?q='+encodeURIComponent(text)+'&langpair='+from+'|'+to;
- const response=await fetch(url);
- if(!response.ok)throw new Error('Automatic description translation is temporarily unavailable. Please try saving again.');
- const result=await response.json();
- if(result.responseStatus!==200||!result.responseData?.translatedText)throw new Error('Automatic description translation failed. Please try again.');
- return result.responseData.translatedText;
+ const response=await fetch('/api/translate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text,from,to})});
+ let result={};try{result=await response.json()}catch{}
+ if(!response.ok||!result.translatedText)throw new Error(result.error||'Automatic description translation is temporarily unavailable. Please try again.');
+ return result.translatedText;
 }
 async function uploadQuickImage(productId,color,file,alt,sortOrder){
  if(!file)return null;
