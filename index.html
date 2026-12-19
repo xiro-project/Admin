@@ -48,10 +48,11 @@
 <div class="panel" id="product-images-panel" style="margin-top:20px">
  <div class="panel-head"><h2>Product image gallery</h2><span class="muted">Unlimited images · optional color</span></div>
  <form id="product-image-form" class="form-grid">
-  <label class="field">Image URL<input name="image_url" type="url" required placeholder="https://…"></label>
+  <label class="field">Choose image files<input name="image_files" type="file" accept="image/*" multiple required></label>
   <label class="field">Color (leave blank for general images)<input name="color_name" maxlength="60" placeholder="Black"></label>
   <label class="field">Image label (optional)<input name="alt_text" maxlength="120" placeholder="Front view"></label>
-  <div class="field"><button class="btn primary" type="submit">ADD IMAGE</button></div>
+  <div class="field"><button class="btn primary" type="submit">UPLOAD IMAGES</button></div>
+  <small class="muted">Select multiple images at once. JPG, PNG, WEBP and other browser-supported image formats.</small>
  </form>
  <div id="product-images-list" class="table-wrap" style="margin-top:16px"></div>
 </div></div>
@@ -114,7 +115,29 @@ async function loadProductImages(productId){
  host.querySelectorAll('[data-img-delete]').forEach(b=>b.addEventListener('click',async()=>{if(!confirm('Delete this image?'))return;const {error}=await db.from('product_images').delete().eq('id',b.dataset.imgDelete);if(error){notice('Delete image: '+error.message,true);return}await loadProductImages(productId)}));
  host.querySelectorAll('[data-img-up],[data-img-down]').forEach(b=>b.addEventListener('click',async()=>{const i=rows.findIndex(x=>x.id===(b.dataset.imgUp||b.dataset.imgDown));const j=b.dataset.imgUp?i-1:i+1;if(i<0||j<0||j>=rows.length)return;const a=rows[i],c=rows[j];const {error:e1}=await db.from('product_images').update({sort_order:c.sort_order}).eq('id',a.id);const {error:e2}=await db.from('product_images').update({sort_order:a.sort_order}).eq('id',c.id);if(e1||e2){notice('Reorder images: '+(e1||e2).message,true);return}await loadProductImages(productId)}));
 }
-$('product-image-form').addEventListener('submit',async e=>{e.preventDefault();const productId=$('product-form').elements.id.value;if(!productId){notice('Save the product first.',true);return}const v=new FormData(e.currentTarget);const {data:existing,error:readError}=await db.from('product_images').select('sort_order').eq('product_id',productId).order('sort_order',{ascending:false}).limit(1);if(readError){notice('Read gallery: '+readError.message,true);return}const {error}=await db.from('product_images').insert({product_id:productId,image_url:String(v.get('image_url')).trim(),color_name:String(v.get('color_name')||'').trim()||null,alt_text:String(v.get('alt_text')||'').trim()||null,sort_order:(existing?.[0]?.sort_order??-1)+1});if(error){notice('Add image: '+error.message,true);return}e.currentTarget.reset();notice('Image added to product gallery.');await loadProductImages(productId)});
+$('product-image-form').addEventListener('submit',async e=>{
+ e.preventDefault();
+ const form=e.currentTarget,productId=$('product-form').elements.id.value;
+ if(!productId){notice('Save the product first.',true);return}
+ const files=Array.from(form.elements.image_files.files||[]);
+ if(!files.length){notice('Choose at least one image file.',true);return}
+ if(files.some(file=>!file.type.startsWith('image/'))){notice('Only image files are allowed.',true);return}
+ const colorName=String(form.elements.color_name.value||'').trim()||null;
+ const altText=String(form.elements.alt_text.value||'').trim()||null;
+ const {data:existing,error:readError}=await db.from('product_images').select('sort_order').eq('product_id',productId).order('sort_order',{ascending:false}).limit(1);
+ if(readError){notice('Read gallery: '+readError.message,true);return}
+ let nextOrder=(existing?.[0]?.sort_order??-1)+1;
+ for(const file of files){
+  const ext=(file.name.split('.').pop()||'jpg').toLowerCase().replace(/[^a-z0-9]/g,'')||'jpg';
+  const path=productId+'/'+Date.now()+'-'+crypto.randomUUID()+'.'+ext;
+  const {error:uploadError}=await db.storage.from('xiro-product-images').upload(path,file,{cacheControl:'3600',upsert:false,contentType:file.type});
+  if(uploadError){notice('Upload failed for '+file.name+': '+uploadError.message,true);return}
+  const {data:publicData}=db.storage.from('xiro-product-images').getPublicUrl(path);
+  const {error:insertError}=await db.from('product_images').insert({product_id:productId,image_url:publicData.publicUrl,color_name:colorName,alt_text:altText||file.name,sort_order:nextOrder++});
+  if(insertError){notice('Image uploaded but gallery save failed: '+insertError.message,true);return}
+ }
+ form.reset();notice(files.length+' image(s) uploaded successfully.');await loadProductImages(productId);
+});
 async function loadVariants(productId){
  const rows=await safeQuery('Variants',db.from('product_variants').select('id,color_name,color_name_ar,color_hex,size,sku,stock,is_active').eq('product_id',productId).order('color_name').order('size'));
  $('variants-table').innerHTML=table(['Color','Size','SKU','Stock','Active'],rows.map(v=>'<tr><td>'+esc(v.color_name)+' / '+esc(v.color_name_ar||'')+'</td><td>'+esc(v.size)+'</td><td>'+esc(v.sku||'—')+'</td><td><input type="number" min="0" step="1" value="'+esc(v.stock)+'" data-variant-stock="'+esc(v.id)+'"></td><td><input type="checkbox" '+(v.is_active?'checked':'')+' data-variant-active="'+esc(v.id)+'"></td></tr>'));
