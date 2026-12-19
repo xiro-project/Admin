@@ -196,7 +196,7 @@ async function uploadQuickImage(productId,color,file,alt,sortOrder){
 }
 $('product-form').addEventListener('submit',async e=>{
  e.preventDefault();
- const f=e.currentTarget,v=new FormData(f),id=String(v.get('id')||''),btn=f.querySelector('.save-product-main');
+ const f=e.currentTarget,v=new FormData(f),id=String(v.get('id')||''),btn=document.querySelector('.save-product-main');
  const colors=readQuickColors(),coverFile=$('quick-cover-image').files?.[0]||null;
  const names=colors.map(c=>c.name.toLowerCase());
  if(new Set(names).size!==names.length){notice('Each color can only be added once.',true);return}
@@ -204,14 +204,18 @@ $('product-form').addEventListener('submit',async e=>{
  if(colors.some(c=>!c.name||(!c.frontFile&&!c.image_front)||(!c.backFile&&!c.image_back))){notice('Add a front and back photo for every color.',true);return}
  if(!id&&!coverFile){notice('Upload the main combined product photo first.',true);return}
  if([coverFile,...colors.flatMap(c=>[c.frontFile,c.backFile])].filter(Boolean).some(file=>!file.type.startsWith('image/')||file.size>10*1024*1024)){notice('Each photo must be an image no larger than 10 MB.',true);return}
- const autoSlug=String(v.get('name')||'').toLowerCase().trim().replace(/[^a-z0-9]+/g,'-').replace(/(^-|-$)/g,'');
+ const autoSlug=String(v.get('name')||'').toLowerCase().trim().replace(/[^a-z0-9]+/g,'-').replace(/(^-|-$)/g,'')||('xiro-product-'+Date.now());
  const sourceDescription=String(v.get('description')||'').trim();
  const descriptionIsArabic=/[\u0600-\u06FF]/.test(sourceDescription);
- const translatedDescription=sourceDescription?await translateProductDescription(sourceDescription,descriptionIsArabic?'ar':'en',descriptionIsArabic?'en':'ar'):'';
- const payload={name:String(v.get('name')||'').trim(),name_ar:String(v.get('name_ar')||'').trim()||null,price:Number(v.get('price')),slug:String(v.get('slug')||'').trim()||autoSlug,description:sourceDescription?(descriptionIsArabic?translatedDescription:sourceDescription):null,description_ar:sourceDescription?(descriptionIsArabic?sourceDescription:translatedDescription):null,cover_image:String(v.get('cover_image')||'').trim()||null,is_active:f.elements.is_active.checked,is_featured:f.elements.is_featured.checked,updated_at:new Date().toISOString()};
- if(!payload.name||!payload.slug||!Number.isFinite(payload.price)||payload.price<0){notice('Enter a valid product name and price.',true);return}
+ const payload={name:String(v.get('name')||'').trim(),name_ar:String(v.get('name_ar')||'').trim()||null,price:Number(v.get('price')),slug:String(v.get('slug')||'').trim()||autoSlug,description:sourceDescription,description_ar:sourceDescription,cover_image:String(v.get('cover_image')||'').trim()||null,is_active:f.elements.is_active.checked,is_featured:f.elements.is_featured.checked,updated_at:new Date().toISOString()};
+ if(!payload.name||!Number.isFinite(payload.price)||payload.price<0){notice('Enter a valid product name and price.',true);return}
  btn.disabled=true;btn.textContent='SAVING…';
  try{
+  if(sourceDescription){
+   const translatedDescription=await translateProductDescription(sourceDescription,descriptionIsArabic?'ar':'en',descriptionIsArabic?'en':'ar');
+   payload.description=descriptionIsArabic?translatedDescription:sourceDescription;
+   payload.description_ar=descriptionIsArabic?sourceDescription:translatedDescription;
+  }
   let productId=id;
   if(id){const {error}=await db.from('products').update({...payload,is_active:false}).eq('id',id);if(error)throw error}
   else{const {data,error}=await db.from('products').insert({...payload,is_active:false,is_demo:false}).select('id').single();if(error)throw error;productId=data.id;f.elements.id.value=productId}
