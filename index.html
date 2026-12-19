@@ -129,7 +129,7 @@ let quickColorCount=0;
 const QUICK_SIZES=['S','M','L','XL'];
 function addQuickColor(data={}){
  const id='quick-color-'+(++quickColorCount),host=$('quick-colors');
- const card=document.createElement('div');card.className='quick-color-card';card.dataset.colorId=id;
+ const card=document.createElement('div');card.className='quick-color-card';card.dataset.colorId=id;card.dataset.imageFront=data.image_front||'';card.dataset.imageBack=data.image_back||'';
  const colorName=data.color_name||'',hex=data.color_hex||'#17191d';
  card.innerHTML='<div class="quick-color-top"><label class="field">Color name<input data-color-name maxlength="60" placeholder="Black" value="'+esc(colorName)+'"></label><label class="field">Color<input data-color-hex type="color" value="'+esc(hex)+'"></label><button type="button" class="btn danger" data-remove-color aria-label="Remove color">×</button></div><div class="quick-stock-title">AVAILABLE STOCK BY SIZE</div><div class="quick-stock-grid">'+QUICK_SIZES.map(size=>'<label>'+size+'<input data-stock="'+size+'" type="number" min="0" step="1" value="'+esc(data.stock?.[size]??0)+'"></label>').join('')+'</div><div class="quick-color-bottom" style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><label class="field">Front photo<input data-front-image type="file" accept="image/*"></label><label class="field">Back photo<input data-back-image type="file" accept="image/*"></label></div><div class="image-preview-grid" data-color-preview></div>';
  host.append(card);
@@ -157,6 +157,7 @@ async function editProduct(id){
  ['name','name_ar','price','slug','description','description_ar','cover_image'].forEach(k=>{if(f.elements[k])f.elements[k].value=p[k]??''});
  f.elements.is_active.checked=!!p.is_active;f.elements.is_featured.checked=!!p.is_featured;
  $('quick-colors').innerHTML='';quickColorCount=0;$('quick-cover-preview').innerHTML='';$('quick-cover-image').value='';
+ if(p.cover_image){const img=document.createElement('img'),label=document.createElement('small');img.src=p.cover_image;label.textContent='Current main photo';$('quick-cover-preview').append(img,label)}
  $('product-editor-title').textContent='Edit product';$('product-editor').classList.remove('hidden');
  const variants=await safeQuery('Variants',db.from('product_variants').select('color_name,color_name_ar,color_hex,size,stock,image_front,image_back').eq('product_id',id).eq('is_active',true).order('color_name'));
  const grouped=new Map();variants.forEach(v=>{const key=v.color_name; if(!grouped.has(key))grouped.set(key,{color_name:key,color_hex:v.color_hex,stock:{},image_front:v.image_front,image_back:v.image_back});grouped.get(key).stock[v.size]=v.stock});
@@ -165,7 +166,7 @@ async function editProduct(id){
 }
 $('new-product').addEventListener('click',()=>{
  const f=$('product-form');f.reset();f.elements.id.value='';$('quick-colors').innerHTML='';quickColorCount=0;
- $('quick-image-preview').innerHTML='';$('quick-existing-images').innerHTML='';
+ $('quick-cover-preview').innerHTML='';$('quick-cover-image').value='';$('quick-existing-images').innerHTML='';
  addQuickColor({color_name:'Black',color_hex:'#17191d',stock:{}});addQuickColor({color_name:'White',color_hex:'#eeeeee',stock:{}});addQuickColor({color_name:'Grey',color_hex:'#777b80',stock:{}});$('product-editor-title').textContent='New product';$('product-editor').classList.remove('hidden');
 });
 $('add-product-color').addEventListener('click',()=>addQuickColor());
@@ -188,6 +189,8 @@ $('product-form').addEventListener('submit',async e=>{
  e.preventDefault();
  const f=e.currentTarget,v=new FormData(f),id=String(v.get('id')||''),btn=f.querySelector('.save-product-main');
  const colors=readQuickColors(),coverFile=$('quick-cover-image').files?.[0]||null;
+ const names=colors.map(c=>c.name.toLowerCase());
+ if(new Set(names).size!==names.length){notice('Each color can only be added once.',true);return}
  if(!colors.length){notice('Add at least one named color before saving.',true);return}
  if(colors.some(c=>!c.name||(!c.frontFile&&!c.image_front)||(!c.backFile&&!c.image_back))){notice('Add a front and back photo for every color.',true);return}
  if(!id&&!coverFile){notice('Upload the main combined product photo first.',true);return}
